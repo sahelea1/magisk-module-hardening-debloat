@@ -1,0 +1,264 @@
+#!/system/bin/sh
+#
+# riti-harden - on-device control for the Riti Harden Magisk module
+# Installed at: /data/adb/riti-harden   (run as root)
+#
+# Commands:
+#   status              show config + live lock/USB/security state
+#   paranoid            apply the paranoid preset (live, no reboot needed)
+#   balanced            apply the balanced preset (default-ish)
+#   default             reset config to shipped defaults
+#   disable-usb-lockdown / enable-usb-lockdown
+#   restore-usb [funcs] restore USB data now (default: mtp,adb)
+#   harden-now          re-apply settings immediately
+#   reboot-bfu          reboot now to return to BFU
+#   logs [N]            show last N log lines (default 80)
+#   conf                print the active config file
+#   debloat ...         pass through to riti-debloat
+#   set-pass <new> [old]  set/change the WebUI passphrase (terminal)
+#   web-state | web-apply | web-setpass   (used by the WebUI; JSON I/O)
+#   help
+
+MODID="riti_harden"
+CONF="/data/adb/riti-harden.conf"
+DEFAULT_CONF="/data/adb/modules/$MODID/config/riti-harden.conf"
+LOG="/data/adb/riti-harden.log"
+PIDFILE="/dev/riti_harden.pid"
+AUTHFILE="/data/adb/riti-harden.auth"      # salt:sha256hex (0600)
+
+[ "$(id -u)" = "0" ] || { echo "Run as root (su)."; exit 1; }
+
+# --- passphrase auth (gate for WebUI "Apply") ------------------------------
+hash_pass() { printf '%s' "${1}:${2}" | sha256sum 2>/dev/null | cut -d' ' -f1; }
+auth_is_set() { [ -s "$AUTHFILE" ]; }
+auth_verify() {                 # $1 = plaintext; 0 if correct
+    auth_is_set || return 1
+    line="$(cat "$AUTHFILE" 2>/dev/null)"
+    salt="${line%%:*}"; want="${line#*:}"
+    [ -n "$salt" ] && [ -n "$want" ] || return 1
+    [ "$(hash_pass "$salt" "$1")" = "$want" ]
+}
+auth_set() {                    # $1 = new plaintext
+    [ -n "$1" ] || return 1
+    salt="$(tr -d '-' < /proc/sys/kernel/random/uuid 2>/dev/null)"
+    [ -n "$salt" ] || salt="s$(date +%s)$$"
+    umask 077
+    printf '%s:%s\n' "$salt" "$(hash_pass "$salt" "$1")" > "$AUTHFILE"
+    chmod 600 "$AUTHFILE" 2>/dev/null
+}
+b64d() { printf '%s' "$1" | base64 -d 2>/dev/null; }
+
+
+set_conf() {
+    k="$1"; v="$2"
+    [ -f "$CONF" ] || : > "$CONF"
+    if grep -qE "^[[:space:]]*${k}[[:space:]]*=" "$CONF"; then
+        sed -i "s|^[[:space:]]*${k}[[:space:]]*=.*|$k=$v|" "$CONF"
+    else
+        printf '%s=%s\n' "$k" "$v" >> "$CONF"
+    fi
+}
+
+read_conf() {
+    key="$1"; def="$2"; val=""
+    if [ -f "$CONF" ]; then
+        val="$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$CONF" 2>/dev/null | head -n1 | cut -d= -f2-)"
+        val="${val%%#*}"
+        val="$(printf '%s' "$val" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    fi
+    [ -n "$val" ] && printf '%s' "$val" || printf '%s' "$def"
+}
+
+touch_conf() { touch "$CONF" 2>/dev/null; }
+
+restore_usb_now() {
+    f="${1:-mtp,adb}"
+    svc usb setFunctions "$f" >/dev/null 2>&1
+    cmd usb set-functions "$f" >/dev/null 2>&1
+    setprop sys.usb.config "$f" >/dev/null 2>&1
+    setprop persist.sys.usb.config "$f" >/dev/null 2>&1
+    echo "USB functions set to: $f"
+}
+
+show_status() {
+    echo "riti-harden - status"
+    echo "===================="
+    enabled="enabled"
+    [ -f "/data/adb/modules/$MODID/disable" ] && enabled="DISABLED (disable flag present)"
+    [ -d "/data/adb/modules/$MODID" ] || enabled="NOT INSTALLED"
+    echo "Module       : $enabled"
+    if [ -f "$PIDFILE" ] && [ -d "/proc/$(cat "$PIDFILE" 2>/dev/null)" ]; then
+        echo "Daemon       : running (pid $(cat "$PIDFILE"))"
+    else
+        echo "Daemon       : not running"
+    fi
+    echo
+    echo "-- Live state --"
+    w="$(dumpsys window 2>/dev/null)"
+    if echo "$w" | grep -qE 'mDreaming?Lockscreen=true|[Kk]eyguardShowing=true|mShowingLockscreen=true'; then
+        echo "Keyguard     : LOCKED"
+    elif echo "$w" | grep -qE 'mDreaming?Lockscreen=false|[Kk]eyguardShowing=false|mShowingLockscreen=false'; then
+        echo "Keyguard     : unlocked"
+    else
+        echo "Keyguard     : unknown"
+    fi
+    if dumpsys power 2>/dev/null | grep -qE 'mWakefulness=Awake|Display Power: state=ON'; then
+        echo "Screen       : on"
+    else
+        echo "Screen       : off"
+    fi
+    echo "USB config   : sys=$(getprop sys.usb.config) persist=$(getprop persist.sys.usb.config)"
+    echo "ADB enabled  : $(settings get global adb_enabled 2>/dev/null)"
+    echo
+    echo "-- Security state (read-only) --"
+    echo "SELinux      : $(getenforce 2>/dev/null)"
+    echo "verifiedboot : $(getprop ro.boot.verifiedbootstate)"
+    echo "vbmeta state : $(getprop ro.boot.vbmeta.device_state)"
+    echo "flash locked : $(getprop ro.boot.flash.locked)"
+    echo "encryption   : $(getprop ro.crypto.state) / type=$(getprop ro.crypto.type)"
+    echo "Private DNS  : mode=$(settings get global private_dns_mode 2>/dev/null) host=$(settings get global private_dns_specifier 2>/dev/null)"
+    echo
+    echo "-- Config ($CONF) --"
+    if [ -f "$CONF" ]; then
+        grep -vE '^[[:space:]]*#|^[[:space:]]*$' "$CONF" | while IFS= read -r ln; do
+            case "$ln" in
+                DEBLOAT_PACKAGES=*|DEBLOAT_PACKAGES\ =*)
+                    rest="${ln#*=}"
+                    # shellcheck disable=SC2086
+                    set -- $rest
+                    echo "DEBLOAT_PACKAGES=($# packages; see 'riti-harden conf')"
+                    ;;
+                *) echo "$ln" ;;
+            esac
+        done
+    else
+        echo "(no config yet)"
+    fi
+    echo
+    echo "-- Recent log --"
+    tail -n 25 "$LOG" 2>/dev/null || echo "(no log yet)"
+}
+
+case "$1" in
+    status|"")   show_status ;;
+    paranoid)
+        set_conf USB_LOCKDOWN 1
+        set_conf USB_UNLOCKED_FUNCTIONS none
+        set_conf AUTO_REBOOT_AFTER_LOCKED_MIN 60
+        set_conf DAILY_REBOOT 1
+        set_conf DISABLE_ADB_AT_BOOT 1
+        set_conf HIDE_LOCKSCREEN_PRIVATE_NOTIFICATIONS 1
+        set_conf HARDEN_LOCKSCREEN_USERS 1
+        touch_conf
+        echo "Applied PARANOID preset. (USB=none, AFU=60m, daily reboot on, ADB off at boot)"
+        echo "NOTE: ADB will be off at next boot. To recover ADB:"
+        echo "      settings put global adb_enabled 1"
+        ;;
+    balanced)
+        set_conf USB_LOCKDOWN 1
+        set_conf USB_UNLOCKED_FUNCTIONS adb
+        set_conf AUTO_REBOOT_AFTER_LOCKED_MIN 240
+        set_conf DAILY_REBOOT 0
+        set_conf DISABLE_ADB_AT_BOOT 0
+        touch_conf
+        echo "Applied BALANCED preset. (USB=adb, AFU=240m, no daily reboot, ADB left on)"
+        ;;
+    default)
+        if [ -f "$DEFAULT_CONF" ]; then
+            cp "$DEFAULT_CONF" "$CONF" && chmod 600 "$CONF"
+            touch_conf
+            echo "Config reset to shipped defaults."
+        else
+            echo "Default config template not found at $DEFAULT_CONF"
+        fi
+        ;;
+    disable-usb-lockdown)
+        set_conf USB_LOCKDOWN 0; touch_conf
+        restore_usb_now "${2:-mtp,adb}"
+        echo "USB lockdown disabled."
+        ;;
+    enable-usb-lockdown)
+        set_conf USB_LOCKDOWN 1; touch_conf
+        echo "USB lockdown enabled."
+        ;;
+    restore-usb)
+        restore_usb_now "$2" ;;
+    harden-now)
+        touch_conf
+        echo "Signalled daemon to reload + re-apply settings."
+        ;;
+    reboot-bfu)
+        echo "Rebooting to BFU..."; sync
+        svc power reboot 2>/dev/null || reboot
+        ;;
+    logs)
+        tail -n "${2:-80}" "$LOG" 2>/dev/null || echo "(no log)" ;;
+    conf)
+        cat "$CONF" 2>/dev/null || echo "(no config)" ;;
+    debloat)
+        shift
+        if [ -x /data/adb/riti-debloat ]; then /data/adb/riti-debloat "$@"; else echo "riti-debloat not installed"; fi
+        ;;
+
+    set-pass)
+        np="$2"; op="$3"
+        [ -n "$np" ] || { echo "Usage: riti-harden set-pass <new> [<current>]"; exit 1; }
+        if auth_is_set && ! auth_verify "$op"; then echo "Current passphrase required/incorrect."; exit 1; fi
+        auth_set "$np" && echo "Passphrase set." || echo "Failed to set passphrase."
+        ;;
+
+    web-state)
+        # JSON: { authSet, config{...}, packages[...] }  (consumed by webroot UI)
+        as=0; auth_is_set && as=1
+        printf '{"authSet":%s,"config":{' "$as"
+        i=0
+        for k in USB_LOCKDOWN USB_UNLOCKED_FUNCTIONS USB_HARD_OFF \
+                 AUTO_REBOOT_AFTER_LOCKED_MIN REBOOT_MIN_UPTIME_SEC \
+                 DAILY_REBOOT DAILY_REBOOT_HOUR DAILY_REBOOT_MINUTE \
+                 APPLY_BASIC_SETTINGS HIDE_LOCKSCREEN_PRIVATE_NOTIFICATIONS \
+                 HARDEN_LOCKSCREEN_USERS REDUCE_ANIMATIONS SET_DEFAULT_USB_NONE \
+                 DISABLE_BT_NFC_AT_BOOT DISABLE_ADB_AT_BOOT PRIVATE_DNS_MODE \
+                 PRIVATE_DNS_HOST DEBLOAT_ON_BOOT LOGGING; do
+            v="$(read_conf "$k" "")"
+            ev="$(printf '%s' "$v" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+            [ "$i" = 0 ] && i=1 || printf ','
+            printf '"%s":"%s"' "$k" "$ev"
+        done
+        printf '},"packages":'
+        if [ -x /data/adb/riti-debloat ]; then /data/adb/riti-debloat web-list; else printf '[]'; fi
+        printf '}'
+        ;;
+
+    web-setpass)
+        new="$(b64d "$2")"; old="$(b64d "$3")"
+        if auth_is_set && ! auth_verify "$old"; then printf '{"ok":0,"msg":"current passphrase wrong"}'; exit 0; fi
+        [ -n "$new" ] || { printf '{"ok":0,"msg":"empty passphrase"}'; exit 0; }
+        auth_set "$new" && printf '{"ok":1,"msg":"passphrase set"}' || printf '{"ok":0,"msg":"write failed"}'
+        ;;
+
+    web-apply)
+        # args: <b64pass> <b64payload>   -> JSON {ok,msg}
+        if ! auth_is_set; then printf '{"ok":0,"msg":"no passphrase set"}'; exit 0; fi
+        if ! auth_verify "$(b64d "$2")"; then printf '{"ok":0,"msg":"auth failed"}'; exit 0; fi
+        payload="$(b64d "$3")"
+        [ -n "$payload" ] || { printf '{"ok":0,"msg":"empty payload"}'; exit 0; }
+        printf '%s\n' "$payload" | grep -qE '^USB_LOCKDOWN=' || { printf '{"ok":0,"msg":"sanity failed"}'; exit 0; }
+        printf '%s\n' "$payload" | while IFS= read -r ln; do
+            case "$ln" in
+                *=*) : ;;
+                *) continue ;;
+            esac
+            k="${ln%%=*}"; v="${ln#*=}"
+            printf '%s' "$k" | grep -qE '^[A-Z][A-Z0-9_]*$' || continue
+            set_conf "$k" "$v"
+        done
+        if [ -x /data/adb/riti-debloat ]; then /data/adb/riti-debloat sync >/dev/null 2>&1; fi
+        touch_conf
+        printf '{"ok":1,"msg":"applied"}'
+        ;;
+
+    help|-h|--help)
+        sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *)
+        echo "Unknown command: $1"; echo "Try: riti-harden help"; exit 1 ;;
+esac

@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e13">
+<title>riti-harden</title>
+<style>
+  :root{
+    --bg:#0b0e13;
+    --bg2:#0e131b;
+    --panel:#141a23;
+    --panel2:#1a212c;
+    --panel3:#222a37;
+    --line:#262f3c;
+    --line2:#303a48;
+    --txt:#e6edf3;
+    --dim:#8c98a8;
+    --dim2:#637180;
+    --accent:#3cb083;
+    --accent2:#2f8a60;
+    --accent-glow:rgba(60,176,131,.35);
+    --warn:#e0a23a;
+    --warn-bg:rgba(224,162,58,.10);
+    --warn-line:rgba(224,162,58,.40);
+    --danger:#e26d68;
+    --lock:#6b7682;
+    --radius:14px;
+    --radius-sm:10px;
+    --shadow:0 6px 22px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--txt);
+    font:15px/1.5 -apple-system,"Inter",Roboto,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  body{padding:0 0 110px;max-width:760px;margin:0 auto;position:relative;
+    background:
+      radial-gradient(900px 500px at 50% -10%, rgba(60,176,131,.06), transparent 70%),
+      radial-gradient(700px 400px at 100% 110%, rgba(60,176,131,.04), transparent 70%),
+      var(--bg);
+    min-height:100vh}
+
+  /* ---- faint background watermark logo (inline SVG, encoded) ----
+     A monoline shield + R, sat in the lower-right at very low opacity.
+     Replace the data: URL with your own logo whenever you have one. */
+  .wm{position:fixed;inset:auto -40px -60px auto;width:340px;height:340px;
+    pointer-events:none;opacity:.045;z-index:0;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><defs><linearGradient id='g' x1='0' x2='1' y1='0' y2='1'><stop offset='0' stop-color='%233cb083'/><stop offset='1' stop-color='%23e6edf3'/></linearGradient></defs><path d='M100 14 L172 38 L172 96 C172 138 144 168 100 186 C56 168 28 138 28 96 L28 38 Z' fill='none' stroke='url(%23g)' stroke-width='5' stroke-linejoin='round'/><path d='M76 60 L76 144 M76 60 L116 60 C132 60 140 70 140 84 C140 96 132 106 118 108 L142 144 M76 104 L120 104' fill='none' stroke='url(%23g)' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+    background-repeat:no-repeat;background-size:contain;background-position:right bottom;
+    filter:drop-shadow(0 0 18px rgba(60,176,131,.3))}
+
+  header{position:sticky;top:0;z-index:5;
+    background:linear-gradient(180deg, var(--bg) 80%, rgba(11,14,19,.6) 100%);
+    backdrop-filter:saturate(160%) blur(8px);
+    -webkit-backdrop-filter:saturate(160%) blur(8px);
+    padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:11px;min-width:0}
+  .brand .mark{width:34px;height:34px;flex:none;border-radius:9px;
+    background:linear-gradient(135deg, rgba(60,176,131,.22), rgba(60,176,131,.05));
+    border:1px solid rgba(60,176,131,.35);display:grid;place-items:center;
+    box-shadow:0 0 0 1px rgba(0,0,0,.4) inset, 0 4px 14px rgba(60,176,131,.18)}
+  .brand .mark svg{width:22px;height:22px;display:block}
+  .brand .name{min-width:0;flex:1}
+  .brand h1{font-size:17px;margin:0;letter-spacing:.2px;font-weight:650;
+    display:flex;align-items:baseline;gap:7px}
+  .brand h1 .ver{font-size:10px;color:var(--dim);font-weight:500;
+    border:1px solid var(--line2);padding:1px 6px;border-radius:999px;
+    background:var(--panel2)}
+  .brand .sub{color:var(--dim);font-size:12px;margin-top:1px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .pill{font-size:11px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);
+    color:var(--dim);background:var(--panel);white-space:nowrap;flex:none;
+    display:inline-flex;align-items:center;gap:5px}
+  .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--dim)}
+  .pill.ok{color:#bfe6d0;border-color:rgba(60,176,131,.5);background:rgba(60,176,131,.10)}
+  .pill.ok::before{background:var(--accent);box-shadow:0 0 6px var(--accent-glow)}
+  .pill.no{color:#f0c7c6;border-color:rgba(226,109,104,.5);background:rgba(226,109,104,.10)}
+  .pill.no::before{background:var(--danger)}
+
+  nav{display:flex;gap:6px;padding:12px 16px 0;position:relative;z-index:1}
+  nav button{flex:1;background:var(--panel);color:var(--dim);border:1px solid var(--line);
+    padding:10px;border-radius:10px;font-size:14px;font-weight:550;
+    transition:.15s color,.15s border-color,.15s background;cursor:pointer}
+  nav button:active{transform:translateY(1px)}
+  nav button.on{color:var(--txt);border-color:rgba(60,176,131,.55);
+    background:linear-gradient(180deg, rgba(60,176,131,.10), rgba(60,176,131,.04))}
+
+  main{padding:14px 16px;position:relative;z-index:1}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    margin:0 0 14px;overflow:hidden;box-shadow:var(--shadow)}
+  .card .card-hd{display:flex;align-items:center;gap:10px;padding:13px 14px 11px;
+    border-bottom:1px solid var(--line);background:linear-gradient(180deg, var(--panel2), transparent)}
+  .card .card-hd .ico{width:26px;height:26px;border-radius:7px;
+    background:rgba(60,176,131,.10);border:1px solid rgba(60,176,131,.30);
+    display:grid;place-items:center;flex:none}
+  .card .card-hd .ico svg{width:14px;height:14px;color:var(--accent)}
+  .card .card-hd .ttl{flex:1;min-width:0}
+  .card .card-hd .ttl b{font-size:13px;font-weight:600;display:block;letter-spacing:.2px}
+  .card .card-hd .ttl small{display:block;color:var(--dim);font-size:11.5px;margin-top:1px}
+  .card .body{padding:2px 14px}
+
+  .item{display:flex;align-items:center;gap:11px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .item:last-child{border-bottom:0}
+  .item .lab{flex:1;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .item .lab .ltxt{display:flex;flex-direction:column;min-width:0;flex:1}
+  .item .lab b{font-weight:550;font-size:14px;display:block;color:var(--txt)}
+  .item .lab small{color:var(--dim2);font-size:11.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .item .lab small.warn{color:var(--warn)}
+
+  /* info ⓘ button */
+  .info{flex:none;width:22px;height:22px;border-radius:50%;
+    border:1px solid var(--line2);background:var(--panel2);color:var(--dim);
+    display:grid;place-items:center;font-size:12px;font-weight:700;
+    cursor:pointer;font-family:Georgia,serif;font-style:italic;
+    transition:.15s color,.15s border-color,.15s background}
+  .info:hover,.info:focus,.info.on{color:var(--accent);border-color:rgba(60,176,131,.55);
+    background:rgba(60,176,131,.10);outline:none}
+
+  /* expanded info panel inside an item */
+  .infopanel{display:none;width:100%;margin:-4px 0 12px;padding:10px 12px;
+    background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:0 10px 10px 0;color:#cfd6dd;font-size:12.5px;line-height:1.55}
+  .infopanel.show{display:block}
+  .infopanel .key{display:inline-block;font-family:ui-monospace,Menlo,Consolas,monospace;
+    color:var(--accent);font-size:11px;background:rgba(60,176,131,.10);
+    padding:1px 6px;border-radius:5px;margin-right:6px;letter-spacing:.3px}
+  .infopanel ul{margin:6px 0 0;padding-left:18px}
+  .infopanel li{margin:2px 0}
+  .infopanel .tip{margin-top:6px;color:var(--dim)}
+  .infopanel .tip b{color:var(--warn)}
+
+  input[type=number],input[type=text],select{
+    background:var(--panel2);color:var(--txt);border:1px solid var(--line2);
+    border-radius:9px;padding:9px 11px;font-size:14px;max-width:150px;
+    font-family:inherit;transition:.15s border-color,.15s background}
+  input[type=text]{max-width:200px}
+  input:focus,select:focus{outline:none;border-color:rgba(60,176,131,.6);
+    background:#1a2230;box-shadow:0 0 0 3px rgba(60,176,131,.12)}
+  select{appearance:none;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%238c98a8' d='M4 6l4 4 4-4z'/></svg>");
+    background-repeat:no-repeat;background-position:right 10px center;padding-right:30px}
+
+  /* toggle */
+  .sw{position:relative;width:46px;height:28px;flex:none}
+  .sw input{opacity:0;width:0;height:0;position:absolute}
+  .sw span{position:absolute;inset:0;background:#39424e;border-radius:999px;
+    transition:.2s;border:1px solid #2a323d}
+  .sw span:before{content:"";position:absolute;width:22px;height:22px;left:2px;top:2px;
+    background:#cfd6dd;border-radius:50%;transition:.2s;
+    box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .sw input:checked + span{background:var(--accent);border-color:var(--accent2);
+    box-shadow:0 0 0 3px rgba(60,176,131,.18)}
+  .sw input:checked + span:before{transform:translateX(18px);background:#fff}
+  .sw input:disabled + span{opacity:.4}
+
+  /* preset chips on the hardening tab */
+  .presets{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
+  .preset{flex:1;min-width:0;border:1px solid var(--line);background:var(--panel);
+    color:var(--dim);padding:10px 12px;border-radius:11px;font-size:13px;cursor:pointer;
+    text-align:left;line-height:1.35;transition:.15s}
+  .preset b{display:block;color:var(--txt);font-size:13px;font-weight:600;margin-bottom:2px}
+  .preset:hover{border-color:rgba(60,176,131,.45);color:var(--txt)}
+  .preset.par{background:linear-gradient(180deg, rgba(226,109,104,.07), transparent)}
+  .preset.par:hover{border-color:rgba(226,109,104,.45)}
+
+  .search-wrap{position:relative;margin:2px 0 10px}
+  .search{width:100%;max-width:none;padding-left:36px}
+  .search-wrap svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);
+    width:16px;height:16px;color:var(--dim2)}
+
+  h2.grp{font-size:11.5px;color:var(--dim);text-transform:uppercase;letter-spacing:1px;
+    margin:18px 2px 8px;display:flex;gap:8px;align-items:center;font-weight:600}
+  h2.grp .n{color:var(--accent);font-weight:700;font-size:11.5px;
+    background:rgba(60,176,131,.10);border:1px solid rgba(60,176,131,.30);
+    padding:1px 7px;border-radius:5px;letter-spacing:.5px}
+
+  .pkg{display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:1px solid var(--line)}
+  .pkg:last-child{border-bottom:0}
+  .pkg .nm{flex:1;min-width:0;word-break:break-all;font-size:13.5px;
+    font-family:ui-monospace,Menlo,Consolas,monospace}
+  .pkg .nm small{display:block;color:var(--dim);font-size:11px;
+    font-family:inherit;margin-top:2px}
+  .pkg.protd .nm{color:var(--lock)}
+  .pkg.is-dis .nm small{color:var(--warn)}
+  .lock{font-size:12px;color:var(--lock);flex:none}
+  .cb{width:22px;height:22px;accent-color:var(--accent);flex:none}
+
+  footer{position:fixed;left:0;right:0;bottom:0;z-index:6;
+    background:linear-gradient(180deg,transparent,var(--bg) 30%);
+    padding:18px 16px 16px;display:flex;gap:10px;max-width:760px;margin:0 auto}
+  .btn{flex:1;border:none;border-radius:12px;padding:15px;font-size:15px;font-weight:700;
+    color:#fff;background:linear-gradient(180deg, var(--accent), var(--accent2));
+    box-shadow:0 6px 18px rgba(60,176,131,.30);cursor:pointer;
+    transition:.15s transform,.15s filter}
+  .btn:active{transform:translateY(1px);filter:brightness(.93)}
+  .btn.sec{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);
+    flex:none;padding:15px 16px;box-shadow:none;font-weight:600}
+
+  .note{color:var(--dim);font-size:12px;margin:2px 2px 12px;line-height:1.5}
+  .hint{background:var(--warn-bg);border:1px solid var(--warn-line);color:#f0d9ab;
+    border-radius:10px;padding:11px 13px;font-size:12.5px;margin:0 0 14px;line-height:1.5;
+    display:flex;gap:10px;align-items:flex-start}
+  .hint svg{flex:none;width:16px;height:16px;color:var(--warn);margin-top:1px}
+
+  pre{white-space:pre-wrap;word-break:break-word;background:#0a0d12;
+    border:1px solid var(--line);border-radius:10px;padding:12px;font-size:11.5px;
+    color:#cdd6df;max-height:300px;overflow:auto;
+    font-family:ui-monospace,Menlo,Consolas,monospace}
+
+  /* modal */
+  .mask{position:fixed;inset:0;background:rgba(0,0,0,.65);
+    backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+    display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
+  .mask.show{display:flex}
+  .modal{background:var(--panel);border:1px solid var(--line2);border-radius:16px;
+    padding:20px;width:100%;max-width:380px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .modal h3{margin:0 0 6px;font-size:16px;font-weight:600}
+  .modal p{color:var(--dim);font-size:12.5px;margin:0 0 14px;line-height:1.5}
+  .modal input{width:100%;max-width:none;margin:0 0 10px}
+  .modal .acts{display:flex;gap:10px;margin-top:6px}
+  .modal .acts .btn{padding:13px;flex:1;font-size:14px}
+
+  #toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);
+    background:#000;color:#fff;padding:12px 18px;border-radius:10px;font-size:13px;
+    opacity:0;transition:opacity .2s;pointer-events:none;z-index:40;
+    max-width:90%;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+  #toast.show{opacity:.95}
+  #toast.ok{background:linear-gradient(180deg, var(--accent), var(--accent2))}
+  #toast.err{background:linear-gradient(180deg, #c94a45, #a13c38)}
+
+  .hidden{display:none!important}
+  .center{text-align:center;color:var(--dim);padding:40px 0}
+
+  /* small responsive niceties */
+  @media (max-width:380px){
+    .brand h1{font-size:15.5px}
+    .brand .mark{width:30px;height:30px}
+  }
+</style>
+</head>
+<body>
+
+<div class="wm" aria-hidden="true"></div>
+
+<header>
+  <div style="display:flex;align-items:center;gap:10px">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)">
+          <path d="M12 2 L20 5 V12 C20 17 16 21 12 22 C8 21 4 17 4 12 V5 Z"/>
+          <path d="M9 8 H13 C14.5 8 15.5 9 15.5 10.5 C15.5 12 14.5 13 13 13 H9 M9 13 L9 17 M13 13 L15.5 17"/>
+        </svg>
+      </div>
+      <div class="name">
+        <h1>riti&#8209;harden <span class="ver">v0.5.0</span></h1>
+        <div class="sub">hardening &amp; debloat &middot; <span id="pkgcount">loading…</span></div>
+      </div>
+    </div>
+    <span id="authpill" class="pill">…</span>
+  </div>
+  <nav>
+    <button id="tabH" class="on" onclick="showTab('H')">Hardening</button>
+    <button id="tabA" onclick="showTab('A')">Apps</button>
+  </nav>
+</header>
+
+<main>
+  <div id="loading" class="center">Loading current state…</div>
+
+  <section id="secH" class="hidden">
+    <div class="hint">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/><path d="M12 8 v5 M12 16.5 v.01"/>
+      </svg>
+      <div>Changes are staged here and only take effect when you tap
+        <b>Apply</b> — which asks for your passphrase every time.
+        Tap any <b>ⓘ</b> for what a setting does.</div>
+    </div>
+
+    <div class="presets">
+      <button class="preset" onclick="applyPreset('balanced')" title="Sensible default">
+        <b>Balanced</b>USB=adb · AFU 240m · ADB on
+      </button>
+      <button class="preset par" onclick="applyPreset('paranoid')" title="Maximum hardening">
+        <b>Paranoid</b>USB=none · AFU 60m · daily reboot
+      </button>
+      <button class="preset" onclick="applyPreset('default')" title="Reset to shipped defaults">
+        <b>Defaults</b>Reset all to shipped values
+      </button>
+    </div>
+
+    <div id="hardenContainer"></div>
+
+    <button class="btn sec" style="width:100%;margin-top:6px" onclick="liveStatus()">
+      Show live status
+    </button>
+    <pre id="statusOut" class="hidden"></pre>
+  </section>
+
+  <section id="secA" class="hidden">
+    <div class="hint">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/><path d="M12 8 v5 M12 16.5 v.01"/>
+      </svg>
+      <div>Tick an app to <b>disable</b> it (non-destructive — fully reversible).
+        🔒 = guard-protected (telephony / SystemUI / launcher / GMS etc.) and never touched.</div>
+    </div>
+
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7"/><path d="M21 21 l-4.5 -4.5"/>
+      </svg>
+      <input id="search" class="search" type="text" placeholder="Search packages…"
+        oninput="renderApps()" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="note"><span id="selcount">0</span> selected to disable &middot;
+      checked = will be disabled on Apply</div>
+    <div id="appsWrap"></div>
+  </section>
+</main>
+
+<footer class="hidden" id="foot">
+  <button class="btn sec" onclick="openPassChange()" title="Set or change passphrase">
+    Passphrase
+  </button>
+  <button class="btn" onclick="applyFlow()">Apply changes</button>
+</footer>
+
+<div class="mask" id="mask"><div class="modal" id="modal"></div></div>
+<div id="toast"></div>
+
+<script>
+/* ---------- root bridge (KernelSU / WebUI X / MMRL) ---------- */
+function mexec(cmd){
+  return new Promise(function(resolve){
+    try{
+      if(window.ksu && typeof window.ksu.exec === 'function'){
+        var id='__rh_'+Math.random().toString(36).slice(2);
+        window[id]=function(errno,stdout,stderr){
+          try{delete window[id]}catch(e){window[id]=undefined}
+          resolve({errno:parseInt(errno,10)||0,
+                   stdout:stdout==null?'':String(stdout),
+                   stderr:stderr==null?'':String(stderr)});
+        };
+        var r=window.ksu.exec(cmd,'{}',id);
+        if(r && typeof r.then==='function'){
+          r.then(function(o){ if(window[id]){try{delete window[id]}catch(e){}}
+            if(o && typeof o==='object')
+              resolve({errno:o.errno||0,stdout:o.stdout||'',stderr:o.stderr||''});
+          });
+        }
+        return;
+      }
+    }catch(e){ resolve({errno:1,stdout:'',stderr:String(e)}); return; }
+    resolve({errno:127,stdout:'',stderr:'NO_BRIDGE'});
+  });
+}
+function b64(s){ return btoa(unescape(encodeURIComponent(s))); }
+function toast(m, kind){
+  var t=document.getElementById('toast'); t.textContent=m;
+  t.className=''; if(kind) t.classList.add(kind);
+  t.classList.add('show');
+  clearTimeout(t._t);
+  t._t=setTimeout(function(){t.classList.remove('show')},2600);
+}
+
+/* ---------- config schema with per-field info ----------
+   Each field has:
+     k     - config key
+     t     - control type (bool|sel|num|txt)
+     d     - default
+     label - human-readable title
+     opts  - (sel only) options
+     warn  - optional warning displayed under the label
+     info  - {what, why, tip?, danger?} object rendered in the ⓘ panel
+*/
+var HARDEN_GROUPS=[
+  {
+    id:'usb',
+    title:'USB data lockdown',
+    sub:'Cut data lines while the screen is off or locked',
+    ico:'usb',
+    fields:[
+      {k:'USB_LOCKDOWN',t:'bool',d:'1',label:'USB data lockdown while locked',
+        info:{
+          what:'When screen is off OR the keyguard is locked, switch USB to charge-only (no data functions exposed).',
+          why:'A locked phone plugged into a computer or malicious cable should not expose ADB, MTP, or other data interfaces. This dramatically reduces forensic & juice-jacking exposure.',
+          tip:'Charging keeps working. The data line is restored automatically when you unlock the screen.'
+        }},
+      {k:'USB_UNLOCKED_FUNCTIONS',t:'sel',d:'adb',opts:['adb','mtp,adb','ptp,adb','none'],
+        label:'USB functions when unlocked',
+        info:{
+          what:'Which USB functions to expose after you unlock the screen.',
+          why:'<b>none</b> = strictest, even when unlocked. <b>adb</b> = ADB only (good for recovery). <b>mtp,adb</b> = file transfer + ADB. <b>ptp,adb</b> = camera mode + ADB.',
+          tip:'If you choose <b>none</b>, run <code>riti-harden restore-usb mtp,adb</code> to get data back without rebooting.'
+        }},
+      {k:'USB_HARD_OFF',t:'bool',d:'0',label:'Aggressive USB kill (UDC unbind)',
+        info:{
+          what:'Also unbind the USB UDC (USB Device Controller) via configfs when going to charge-only. Charging path is preserved.',
+          why:'On some kernels the normal <code>svc usb setFunctions</code> path is not reliable. This is the most forceful method available from userspace.',
+          tip:'Leave OFF unless plain lockdown does not actually cut data. Device/kernel specific.',
+          danger:'A small risk of needing a reboot to recover MTP/ADB.'
+        }}
+    ]
+  },
+  {
+    id:'reboot',
+    title:'Auto-reboot to BFU',
+    sub:'Return to the strongest at-rest state automatically',
+    ico:'reboot',
+    fields:[
+      {k:'AUTO_REBOOT_AFTER_LOCKED_MIN',t:'num',d:'240',
+        label:'Reboot after locked for (minutes, 0 = off)',
+        info:{
+          what:'After the device has been unlocked at least once this boot, then sits locked + screen-off for this many minutes, automatically reboot to return to <b>BFU</b> (Before First Unlock).',
+          why:'BFU is the strongest at-rest state: disk-encryption keys are not in memory, so a stolen powered-on phone is much harder to attack.',
+          tip:'Suggested values: 60 / 120 / 240. A fresh boot never triggers this — the timer only starts after a real unlock, so it cannot cause a reboot loop.'
+        }},
+      {k:'REBOOT_MIN_UPTIME_SEC',t:'num',d:'600',
+        label:'Minimum uptime before any auto-reboot (seconds)',
+        info:{
+          what:'Refuse any automatic reboot until the device has been up at least this many seconds.',
+          why:'Extra guard against early-boot edge cases. With the default of 600s the daemon will never reboot the phone within 10 minutes of starting.'
+        }},
+      {k:'DAILY_REBOOT',t:'bool',d:'0',label:'Daily scheduled reboot',
+        info:{
+          what:'Reboot once a day at a fixed local time (only when screen-off + locked + uptime guard passed).',
+          why:'Forces a return to BFU every day even if you keep using the phone, in case the AFU timer never fires.',
+          tip:'Combine with a low-traffic hour like 04:30. Active use is never interrupted.'
+        }},
+      {k:'DAILY_REBOOT_HOUR',t:'num',d:'4',label:'Daily reboot hour (0–23)',
+        info:{
+          what:'Hour-of-day for the daily reboot, 24-hour clock, device local time.'
+        }},
+      {k:'DAILY_REBOOT_MINUTE',t:'num',d:'30',label:'Daily reboot minute (0–59)',
+        info:{
+          what:'Minute-of-hour for the daily reboot.'
+        }}
+    ]
+  },
+  {
+    id:'lock',
+    title:'Lockscreen & system settings',
+    sub:'Apply safer Android defaults on boot and on every Apply',
+    ico:'lock',
+    fields:[
+      {k:'APPLY_BASIC_SETTINGS',t:'bool',d:'1',label:'Apply safer system settings',
+        info:{
+          what:'Master switch for all of the lockscreen / system-settings tweaks below.',
+          why:'Turn this off to leave Android system settings strictly untouched (the USB and reboot features still work).'
+        }},
+      {k:'HIDE_LOCKSCREEN_PRIVATE_NOTIFICATIONS',t:'bool',d:'1',
+        label:'Hide private notifications on lockscreen',
+        info:{
+          what:'Sets <code>lock_screen_allow_private_notifications=0</code> and <code>lock_screen_show_silent_notifications=0</code>.',
+          why:'A locked phone should not leak message bodies, OTPs, app contents, or sensitive previews on the always-on / lockscreen.'
+        }},
+      {k:'HARDEN_LOCKSCREEN_USERS',t:'bool',d:'1',label:'Block user add / switch from lockscreen',
+        info:{
+          what:'Sets <code>add_users_when_locked=0</code> and <code>user_switcher_enabled=0</code>.',
+          why:'Stops anyone holding a locked device from adding a fresh user or switching to a less-restricted profile to bypass restrictions.'
+        }},
+      {k:'REDUCE_ANIMATIONS',t:'bool',d:'0',label:'Reduce animations',
+        info:{
+          what:'Sets all three animation scales (window / transition / animator) to 0.',
+          why:'Pure cosmetic; UI feels snappier. Has no security effect.'
+        }}
+    ]
+  },
+  {
+    id:'boot',
+    title:'Boot defaults',
+    sub:'What the phone does before the daemon takes over',
+    ico:'boot',
+    fields:[
+      {k:'SET_DEFAULT_USB_NONE',t:'bool',d:'0',label:'Boot default = USB no-data',
+        info:{
+          what:'Sets <code>persist.sys.usb.config=none</code> so during early boot — before this daemon starts — USB exposes no data functions.',
+          why:'Closes the window between boot and daemon-ready when USB would otherwise default to MTP/ADB.',
+          tip:'OFF by default for safety: if the daemon ever fails to start, USB would otherwise remain unusable. Turn on only after you have verified the daemon is reliable on your build.',
+          danger:'If the daemon never starts, you may need a root terminal to restore USB.'
+        }},
+      {k:'DISABLE_BT_NFC_AT_BOOT',t:'bool',d:'0',label:'Disable Bluetooth + NFC at boot',
+        info:{
+          what:'Runs <code>svc bluetooth disable</code> and <code>svc nfc disable</code> at every boot.',
+          why:'Aggressive: kills two wireless attack surfaces by default. Re-enable from the quick settings or Settings app when you need them.'
+        }},
+      {k:'DISABLE_ADB_AT_BOOT',t:'bool',d:'0',label:'Disable ADB at boot',
+        warn:'Can lock you out of ADB recovery',
+        info:{
+          what:'Sets <code>adb_enabled=0</code> on every boot, so even an unlocked phone will not accept ADB connections.',
+          why:'For threat models where ADB itself is the risk you want closed.',
+          tip:'USB lockdown already blocks ADB while the phone is locked / screen-off, so this is rarely needed.',
+          danger:'If you also break the WebUI / forget your passphrase, recovery requires a local root terminal app: <code>settings put global adb_enabled 1</code>.'
+        }}
+    ]
+  },
+  {
+    id:'dns',
+    title:'Private DNS',
+    sub:'Encrypted DNS-over-TLS for the whole device',
+    ico:'dns',
+    fields:[
+      {k:'PRIVATE_DNS_MODE',t:'sel',d:'keep',opts:['keep','off','opportunistic','hostname'],
+        label:'Private DNS mode',
+        info:{
+          what:'Android-level Private DNS (DNS-over-TLS).',
+          why:'<b>keep</b> = leave your current setting alone (default). <b>off</b> = plaintext DNS. <b>opportunistic</b> = use DoT if the network advertises it. <b>hostname</b> = always use the hostname below.'
+        }},
+      {k:'PRIVATE_DNS_HOST',t:'txt',d:'',label:'Private DNS hostname (hostname mode)',
+        info:{
+          what:'Hostname of your Private DNS provider.',
+          why:'Used only when mode = <b>hostname</b>. Examples: <code>dns.quad9.net</code>, <code>dns.adguard-dns.com</code>, <code>dns.mullvad.net</code>, <code>1dot1dot1dot1.cloudflare-dns.com</code>.'
+        }}
+    ]
+  },
+  {
+    id:'debloat',
+    title:'Debloat & logging',
+    sub:'Apply the Apps tab automatically + diagnostics',
+    ico:'debloat',
+    fields:[
+      {k:'DEBLOAT_ON_BOOT',t:'bool',d:'1',label:'Re-apply debloat every boot',
+        info:{
+          what:'On every boot, after the package manager is up, disable everything currently listed in <code>DEBLOAT_PACKAGES</code>.',
+          why:'Idempotent and guard-protected — telephony, emergency alerts, SystemUI, launcher, camera, GMS, MediaTek platform packages etc. are never touched, even if listed.',
+          tip:'Turn OFF if you prefer to manage debloat manually with <code>riti-debloat apply / restore</code>.'
+        }},
+      {k:'LOGGING',t:'bool',d:'1',label:'Logging',
+        info:{
+          what:'Write daemon events to <code>/data/adb/riti-harden.log</code> (auto-rotated at 256 KiB).',
+          why:'Useful for confirming USB transitions, AFU arming, and debloat passes. Turn off to leave no trace on disk.'
+        }}
+    ]
+  }
+];
+
+var GROUPS=[
+ {g:'motorola',label:'Motorola'},
+ {g:'game',label:'Games'},
+ {g:'other',label:'Third-party / other'},
+ {g:'google',label:'Google'},
+ {g:'system',label:'Android system'},
+ {g:'mediatek',label:'MediaTek (platform)'}
+];
+
+/* tiny set of inline icons for card headers */
+var ICONS={
+  usb:'<path d="M6 12 h12 M9 9 v6 M15 9 v6 M12 4 v4 M10 4 h4 M18 12 l3 -2 v4 z"/>',
+  reboot:'<path d="M21 12 a9 9 0 1 1 -3 -6.7 M21 3 v6 h-6"/>',
+  lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11 V7 a4 4 0 0 1 8 0 v4"/>',
+  boot:'<path d="M5 3 v18 M19 3 v18 M9 3 v18 M15 3 v18"/>',
+  dns:'<path d="M3 12 h18 M12 3 a13 13 0 0 1 0 18 M12 3 a13 13 0 0 0 0 18"/><circle cx="12" cy="12" r="9"/>',
+  debloat:'<path d="M3 6 h18 M5 6 V20 a2 2 0 0 0 2 2 h10 a2 2 0 0 0 2 -2 V6 M10 11 v6 M14 11 v6 M9 6 V4 a1 1 0 0 1 1 -1 h4 a1 1 0 0 1 1 1 v2"/>'
+};
+
+var STATE={authSet:0,config:{},packages:[]};
+
+/* ---------- load ---------- */
+async function load(){
+  var res=await mexec("/data/adb/riti-harden web-state");
+  if(res.stderr==='NO_BRIDGE'){
+    document.getElementById('loading').innerHTML=
+      '<div style="font-size:15px;color:var(--txt);margin-bottom:8px"><b>No root bridge detected</b></div>'+
+      'Open this module’s WebUI through the <b>MMRL</b> or <b>WebUI X</b> app, '+
+      'or the KernelSU / APatch manager.';
+    return;
+  }
+  var data;
+  try{ data=JSON.parse((res.stdout||'').trim()); }
+  catch(e){
+    document.getElementById('loading').textContent='Could not read state: '+(res.stderr||res.stdout||e);
+    return;
+  }
+  STATE=data;
+  document.getElementById('loading').classList.add('hidden');
+  document.getElementById('secH').classList.remove('hidden');
+  document.getElementById('foot').classList.remove('hidden');
+  document.getElementById('pkgcount').textContent=(STATE.packages||[]).length+' packages';
+  setAuthPill();
+  renderHarden();
+  renderApps();
+}
+function setAuthPill(){
+  var p=document.getElementById('authpill');
+  if(STATE.authSet){ p.className='pill ok'; p.textContent='passphrase set'; }
+  else{ p.className='pill no'; p.textContent='no passphrase'; }
+}
+
+/* ---------- hardening form ---------- */
+function cfg(k,def){ var v=STATE.config?STATE.config[k]:undefined;
+  return (v===undefined||v===null||v==='')?def:v; }
+
+function makeInfoPanel(f){
+  var info=f.info||{};
+  var html='';
+  html+='<div><span class="key">'+f.k+'</span>'+(info.what||'')+'</div>';
+  if(info.why)   html+='<div style="margin-top:6px">'+info.why+'</div>';
+  if(info.tip)   html+='<div class="tip"><b>Tip:</b> '+info.tip+'</div>';
+  if(info.danger)html+='<div class="tip"><b>Caution:</b> '+info.danger+'</div>';
+  return html;
+}
+
+function renderHarden(){
+  var wrap=document.getElementById('hardenContainer'); wrap.innerHTML='';
+  HARDEN_GROUPS.forEach(function(grp){
+    var card=document.createElement('div'); card.className='card';
+    var hd=document.createElement('div'); hd.className='card-hd';
+    hd.innerHTML='<div class="ico"><svg viewBox="0 0 24 24" fill="none" '+
+      'stroke="currentColor" stroke-width="2" stroke-linecap="round" '+
+      'stroke-linejoin="round">'+(ICONS[grp.ico]||'')+'</svg></div>'+
+      '<div class="ttl"><b>'+grp.title+'</b><small>'+grp.sub+'</small></div>';
+    card.appendChild(hd);
+    var body=document.createElement('div'); body.className='body';
+
+    grp.fields.forEach(function(f){
+      var v=cfg(f.k,f.d);
+      var item=document.createElement('div'); item.className='item';
+      var lab=document.createElement('div'); lab.className='lab';
+      var ltxt=document.createElement('div'); ltxt.className='ltxt';
+      var b=document.createElement('b'); b.textContent=f.label; ltxt.appendChild(b);
+      var s=document.createElement('small');
+      if(f.warn){ s.className='warn'; s.textContent='⚠ '+f.warn; }
+      else      { s.textContent=f.k; }
+      ltxt.appendChild(s);
+      lab.appendChild(ltxt);
+
+      var ibtn=document.createElement('button'); ibtn.className='info';
+      ibtn.type='button'; ibtn.setAttribute('aria-label','About '+f.label);
+      ibtn.textContent='i';
+      lab.appendChild(ibtn);
+      item.appendChild(lab);
+
+      var ctrl;
+      if(f.t==='bool'){
+        var w=document.createElement('label'); w.className='sw';
+        var i=document.createElement('input'); i.type='checkbox'; i.checked=(v==='1');
+        i.dataset.k=f.k; var sp=document.createElement('span');
+        w.appendChild(i); w.appendChild(sp); ctrl=w;
+      }else if(f.t==='sel'){
+        ctrl=document.createElement('select'); ctrl.dataset.k=f.k;
+        f.opts.forEach(function(o){ var op=document.createElement('option');
+          op.value=o; op.textContent=o; if(o===v)op.selected=true; ctrl.appendChild(op); });
+      }else if(f.t==='num'){
+        ctrl=document.createElement('input'); ctrl.type='number'; ctrl.value=v; ctrl.dataset.k=f.k;
+      }else{
+        ctrl=document.createElement('input'); ctrl.type='text'; ctrl.value=v; ctrl.dataset.k=f.k;
+        ctrl.placeholder='e.g. dns.quad9.net';
+      }
+      item.appendChild(ctrl);
+      body.appendChild(item);
+
+      var ip=document.createElement('div'); ip.className='infopanel';
+      ip.innerHTML=makeInfoPanel(f);
+      body.appendChild(ip);
+
+      ibtn.onclick=function(){
+        var show=!ip.classList.contains('show');
+        // close any others in this card for cleanliness
+        body.querySelectorAll('.infopanel.show').forEach(function(p){p.classList.remove('show')});
+        body.querySelectorAll('.info.on').forEach(function(p){p.classList.remove('on')});
+        if(show){ ip.classList.add('show'); ibtn.classList.add('on'); }
+      };
+    });
+    card.appendChild(body);
+    wrap.appendChild(card);
+  });
+}
+
+function collectConfigLines(){
+  var lines=[];
+  HARDEN_GROUPS.forEach(function(g){
+    g.fields.forEach(function(f){
+      var el=document.querySelector('[data-k="'+f.k+'"]');
+      if(!el) return;
+      var v;
+      if(f.t==='bool') v=el.checked?'1':'0';
+      else v=(el.value||'').trim();
+      lines.push(f.k+'='+v);
+    });
+  });
+  return lines;
+}
+
+/* ---------- apps ---------- */
+function renderApps(){
+  var wrap=document.getElementById('appsWrap'); wrap.innerHTML='';
+  var q=(document.getElementById('search').value||'').toLowerCase();
+  var pkgs=STATE.packages||[];
+  var frag=document.createDocumentFragment();
+  GROUPS.forEach(function(grp){
+    var list=pkgs.filter(function(p){return p.g===grp.g && p.n.toLowerCase().indexOf(q)>=0;});
+    if(!list.length) return;
+    var h=document.createElement('h2'); h.className='grp';
+    h.innerHTML='<span class="n">'+list.length+'</span> '+grp.label;
+    frag.appendChild(h);
+    var card=document.createElement('div'); card.className='card';
+    var body=document.createElement('div'); body.className='body';
+    list.forEach(function(p){
+      var row=document.createElement('div'); row.className='pkg'+(p.p?' protd':'')+(p.d?' is-dis':'');
+      var cb=document.createElement('input'); cb.type='checkbox'; cb.className='cb'; cb.dataset.pkg=p.n;
+      if(p.p){ cb.disabled=true; cb.checked=false; }
+      else { cb.checked=(p.s===1); cb.onchange=updateSelCount; }
+      row.appendChild(cb);
+      var nm=document.createElement('div'); nm.className='nm';
+      nm.textContent=p.n;
+      var sm=document.createElement('small');
+      sm.textContent=(p.d?'currently disabled':'enabled')+(p.s? ' · in list':'');
+      nm.appendChild(sm); row.appendChild(nm);
+      if(p.p){ var lk=document.createElement('span'); lk.className='lock'; lk.textContent='🔒'; row.appendChild(lk); }
+      body.appendChild(row);
+    });
+    card.appendChild(body);
+    frag.appendChild(card);
+  });
+  if(!frag.childNodes.length){ var e=document.createElement('div'); e.className='center';
+    e.textContent='No packages match.'; frag.appendChild(e); }
+  wrap.appendChild(frag);
+  updateSelCount();
+}
+function collectDebloat(){
+  var out=[];
+  document.querySelectorAll('[data-pkg]').forEach(function(cb){
+    if(cb.checked && !cb.disabled) out.push(cb.dataset.pkg);
+  });
+  return out;
+}
+function updateSelCount(){
+  var n=document.querySelectorAll('[data-pkg]:checked').length;
+  var el=document.getElementById('selcount'); if(el) el.textContent=n;
+}
+
+/* ---------- tabs ---------- */
+function showTab(t){
+  document.getElementById('tabH').classList.toggle('on',t==='H');
+  document.getElementById('tabA').classList.toggle('on',t==='A');
+  document.getElementById('secH').classList.toggle('hidden',t!=='H');
+  document.getElementById('secA').classList.toggle('hidden',t!=='A');
+}
+
+/* ---------- presets ---------- */
+function applyPreset(name){
+  // tweak the staged form values; user still has to tap Apply to commit
+  var p={};
+  if(name==='balanced'){
+    p={USB_LOCKDOWN:'1', USB_UNLOCKED_FUNCTIONS:'adb',
+       AUTO_REBOOT_AFTER_LOCKED_MIN:'240', DAILY_REBOOT:'0', DISABLE_ADB_AT_BOOT:'0'};
+  }else if(name==='paranoid'){
+    p={USB_LOCKDOWN:'1', USB_UNLOCKED_FUNCTIONS:'none',
+       AUTO_REBOOT_AFTER_LOCKED_MIN:'60', DAILY_REBOOT:'1', DISABLE_ADB_AT_BOOT:'1',
+       HIDE_LOCKSCREEN_PRIVATE_NOTIFICATIONS:'1', HARDEN_LOCKSCREEN_USERS:'1'};
+  }else{
+    HARDEN_GROUPS.forEach(function(g){g.fields.forEach(function(f){p[f.k]=f.d})});
+  }
+  Object.keys(p).forEach(function(k){
+    var el=document.querySelector('[data-k="'+k+'"]');
+    if(!el) return;
+    if(el.type==='checkbox') el.checked=(p[k]==='1');
+    else el.value=p[k];
+  });
+  toast(name.charAt(0).toUpperCase()+name.slice(1)+' preset staged — tap Apply to save','ok');
+}
+
+/* ---------- live status ---------- */
+async function liveStatus(){
+  var pre=document.getElementById('statusOut');
+  pre.classList.remove('hidden'); pre.textContent='Reading…';
+  var r=await mexec("/data/adb/riti-harden status");
+  pre.textContent=(r.stdout||r.stderr||'(no output)');
+}
+
+/* ---------- modal ---------- */
+function modal(html){ document.getElementById('modal').innerHTML=html;
+  document.getElementById('mask').classList.add('show'); }
+function closeModal(){ document.getElementById('mask').classList.remove('show'); }
+
+/* ---------- apply (passphrase required every time) ---------- */
+function applyFlow(){
+  var cfgLines=collectConfigLines();
+  var deb=collectDebloat();
+  var payload=cfgLines.concat(['DEBLOAT_PACKAGES='+deb.join(' ')]).join('\n');
+
+  if(!STATE.authSet){
+    modal(
+      '<h3>Create a passphrase</h3>'+
+      '<p>You’ll be asked for this every time you tap <b>Apply</b>. '+
+      'Stored only as a salted SHA-256 hash on-device.</p>'+
+      '<input id="p1" type="password" placeholder="New passphrase" autocomplete="new-password">'+
+      '<input id="p2" type="password" placeholder="Confirm passphrase" autocomplete="new-password">'+
+      '<div class="acts"><button class="btn sec" onclick="closeModal()">Cancel</button>'+
+      '<button class="btn" onclick="doCreateAndApply()">Set &amp; Apply</button></div>');
+    window.__payload=payload;
+    setTimeout(function(){var e=document.getElementById('p1'); if(e)e.focus();},50);
+    return;
+  }
+  modal(
+    '<h3>Confirm with passphrase</h3>'+
+    '<p>'+cfgLines.length+' settings &middot; '+deb.length+' apps to disable.</p>'+
+    '<input id="p1" type="password" placeholder="Passphrase" autocomplete="current-password">'+
+    '<div class="acts"><button class="btn sec" onclick="closeModal()">Cancel</button>'+
+    '<button class="btn" onclick="doApply()">Apply</button></div>');
+  window.__payload=payload;
+  setTimeout(function(){var e=document.getElementById('p1'); if(e)e.focus();},50);
+}
+async function doApply(){
+  var pass=(document.getElementById('p1').value||'');
+  if(!pass){ toast('Enter your passphrase','err'); return; }
+  closeModal();
+  await runApply(pass, window.__payload);
+}
+async function doCreateAndApply(){
+  var a=document.getElementById('p1').value||'', b=document.getElementById('p2').value||'';
+  if(a.length<4){ toast('Use at least 4 characters','err'); return; }
+  if(a!==b){ toast('Passphrases don’t match','err'); return; }
+  var r=await mexec("/data/adb/riti-harden web-setpass '"+b64(a)+"'");
+  var o=parseRes(r); if(!o.ok){ toast(o.msg||'Failed to set passphrase','err'); return; }
+  STATE.authSet=1; setAuthPill(); closeModal();
+  await runApply(a, window.__payload);
+}
+async function runApply(pass,payload){
+  toast('Applying…');
+  var r=await mexec("/data/adb/riti-harden web-apply '"+b64(pass)+"' '"+b64(payload)+"'");
+  var o=parseRes(r);
+  if(o.ok){ toast('Applied ✓','ok'); await load(); }
+  else{ toast('Failed: '+(o.msg||r.stderr||'unknown'),'err'); }
+}
+function parseRes(r){ try{ return JSON.parse((r.stdout||'').trim()); }
+  catch(e){ return {ok:0,msg:(r.stderr||r.stdout||'no response')}; } }
+
+/* ---------- change passphrase ---------- */
+function openPassChange(){
+  var setNote=STATE.authSet?'':'<p>No passphrase set yet — leave the "current" field blank.</p>';
+  modal(
+    '<h3>'+(STATE.authSet?'Change':'Set')+' passphrase</h3>'+setNote+
+    (STATE.authSet?'<input id="po" type="password" placeholder="Current passphrase" autocomplete="current-password">':'')+
+    '<input id="pn" type="password" placeholder="New passphrase" autocomplete="new-password">'+
+    '<input id="pn2" type="password" placeholder="Confirm new" autocomplete="new-password">'+
+    '<div class="acts"><button class="btn sec" onclick="closeModal()">Cancel</button>'+
+    '<button class="btn" onclick="doChangePass()">Save</button></div>');
+}
+async function doChangePass(){
+  var oldEl=document.getElementById('po');
+  var oldv=oldEl?oldEl.value||'':'';
+  var n=document.getElementById('pn').value||'', n2=document.getElementById('pn2').value||'';
+  if(n.length<4){ toast('Use at least 4 characters','err'); return; }
+  if(n!==n2){ toast('New passphrases don’t match','err'); return; }
+  var r=await mexec("/data/adb/riti-harden web-setpass '"+b64(n)+"' '"+b64(oldv)+"'");
+  var o=parseRes(r);
+  if(o.ok){ STATE.authSet=1; setAuthPill(); closeModal(); toast('Passphrase saved','ok'); }
+  else{ toast(o.msg||'Failed','err'); }
+}
+
+document.addEventListener('DOMContentLoaded',load);
+</script>
+</body>
+</html>

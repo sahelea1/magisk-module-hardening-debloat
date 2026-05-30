@@ -1,0 +1,219 @@
+#!/system/bin/sh
+#
+# riti-debloat - safe, NON-DESTRUCTIVE debloat helper
+# Installed at: /data/adb/riti-debloat   (run as root)
+#
+# It NEVER uninstalls/deletes packages. It only disables them per-user with
+#   pm disable-user --user 0 <pkg>
+# which is fully reversible with  pm enable <pkg>  or
+#   cmd package install-existing <pkg>.
+#
+# Commands:
+#   list [all|enabled|disabled|third]   list packages
+#   suggest                             show candidate bloat actually present
+#   apply [pkgfile]                     disable pkgs from config or a file
+#   restore [pkg|all]                   re-enable
+#   protected                           show the never-touch list
+#   help
+
+CONF="/data/adb/riti-harden.conf"
+LOG="/data/adb/riti-harden.log"
+DISABLED_LOG="/data/adb/riti-debloat.disabled"   # what we disabled (for restore)
+
+[ "$(id -u)" = "0" ] || { echo "Run as root (su)."; exit 1; }
+
+# --- Packages we REFUSE to disable (would risk boot/telephony/emergency) ----
+PROTECTED="
+com.android.phone com.android.server.telecom com.android.systemui
+com.android.settings com.android.settings.intelligence com.android.shell
+com.android.providers.settings com.android.providers.telephony
+com.android.providers.contacts com.android.providers.media
+com.android.providers.media.module com.android.providers.downloads
+com.android.cellbroadcastreceiver com.android.cellbroadcastservice
+com.google.android.cellbroadcastreceiver com.google.android.cellbroadcastservice
+com.android.emergency com.android.mms.service com.android.ims
+com.android.ims.rcsservice com.android.carrierconfig com.android.networkstack
+com.android.permissioncontroller com.android.keychain com.android.inputdevices
+com.google.android.gms com.google.android.gsf com.android.vending
+com.google.android.permissioncontroller com.google.android.ext.services
+com.android.bluetooth com.android.nfc com.android.wifi.resources
+com.motorola.android.providers.settings com.motorola.ccc.ota
+com.motorola.coresettingsext com.motorola.msimsettings com.motorola.carriersettingsext
+com.motorola.appdirectedsmsproxy com.motorola.callredirectionservice
+com.motorola.slpc_sys com.motorola.sstservice com.motorola.systemserver
+com.motorola.motosecurecore com.motorola.securevault com.motorola.securityhub
+com.motorola.launcher3 com.motorola.camera5 com.motorola.thermalservice
+com.google.android.networkstack com.google.android.networkstack.tethering
+"
+
+is_protected() {
+    p="$1"
+    case "$p" in
+        *ims*|*telephony*|*telecom*|*emergency*|*cellbroadcast*|*carrier*|*modem*|*radio*) return 0 ;;
+        com.mediatek.*|*thermal*|*sarcontrol*|*launcher3*) return 0 ;;
+    esac
+    for x in $PROTECTED; do [ "$x" = "$p" ] && return 0; done
+    return 1
+}
+
+installed() { pm list packages 2>/dev/null | sed 's/^package://'; }
+has_pkg()  { installed | grep -qx "$1"; }
+
+read_conf_pkgs() {
+    grep -E '^[[:space:]]*DEBLOAT_PACKAGES[[:space:]]*=' "$CONF" 2>/dev/null | head -n1 | cut -d= -f2- | sed 's/#.*//'
+}
+
+# Curated, conservative candidate groups. These are *suggestions only*;
+# nothing is disabled unless you put it in DEBLOAT_PACKAGES or a pkgfile.
+SUGG_PREINSTALLED_FB="com.facebook.system com.facebook.appmanager com.facebook.services com.facebook.katana"
+SUGG_MOTO_EXTRAS="com.motorola.demo com.motorola.android.provisioning com.motorola.help com.motorola.motocare com.motorola.genie com.motorola.brapps com.motorola.launcher3.feedpage com.motorola.gamemode com.motorola.motosignature.app"
+SUGG_GOOGLE_OPTIONAL="com.google.android.apps.tachyon com.google.android.videos com.google.android.apps.youtube.music com.google.android.apps.subscriptions.red com.google.android.feedback com.google.android.printservice.recommendation com.google.android.apps.docs"
+SUGG_MISC="com.google.android.apps.wellbeing com.android.bookmarkprovider"
+
+print_group() {
+    title="$1"; note="$2"; shift 2
+    found=""
+    for p in "$@"; do has_pkg "$p" && found="$found $p"; done
+    [ -z "$found" ] && return 0
+    echo "## $title"
+    [ -n "$note" ] && echo "   ($note)"
+    for p in $found; do
+        if is_protected "$p"; then echo "   [PROTECTED-skip] $p"; else echo "   $p"; fi
+    done
+    echo
+}
+
+case "$1" in
+    list)
+        case "$2" in
+            disabled) pm list packages -d ;;
+            enabled)  pm list packages -e ;;
+            third)    pm list packages -3 ;;
+            all|"")   pm list packages ;;
+        esac
+        ;;
+
+    suggest)
+        echo "riti-debloat candidates (present on this device)"
+        echo "================================================"
+        echo "These are SUGGESTIONS. Review each one. Add the ones you want to"
+        echo "DEBLOAT_PACKAGES in $CONF, then run: riti-debloat apply"
+        echo "Disabling is reversible: riti-debloat restore <pkg|all>"
+        echo
+        print_group "Pre-installed Facebook stubs" "usually safe to disable" $SUGG_PREINSTALLED_FB
+        print_group "Motorola extras" "review; some tie into Moto features you may use" $SUGG_MOTO_EXTRAS
+        print_group "Google optional apps" "personal preference, not security" $SUGG_GOOGLE_OPTIONAL
+        print_group "Misc" "personal preference" $SUGG_MISC
+        echo "Anything telephony/IMS/carrier/emergency/SystemUI/GMS is auto-protected"
+        echo "and will be skipped even if you list it. See: riti-debloat protected"
+        ;;
+
+    apply)
+        pkgs=""
+        if [ -n "$2" ] && [ -f "$2" ]; then
+            pkgs="$(sed 's/#.*//' "$2")"
+        else
+            pkgs="$(read_conf_pkgs)"
+        fi
+        if [ -z "$pkgs" ]; then
+            echo "Nothing to do: DEBLOAT_PACKAGES is empty and no pkgfile given."
+            echo "Run 'riti-debloat suggest' first."
+            exit 0
+        fi
+        for p in $pkgs; do
+            [ -z "$p" ] && continue
+            if is_protected "$p"; then echo "SKIP (protected): $p"; continue; fi
+            if ! has_pkg "$p"; then echo "SKIP (not installed): $p"; continue; fi
+            if pm disable-user --user 0 "$p" >/dev/null 2>&1; then
+                grep -qx "$p" "$DISABLED_LOG" 2>/dev/null || echo "$p" >> "$DISABLED_LOG"
+                echo "disabled: $p"
+                echo "$(date '+%F %T') debloat disabled $p" >> "$LOG" 2>/dev/null
+            else
+                echo "FAILED:   $p"
+            fi
+        done
+        ;;
+
+    restore)
+        target="$2"
+        if [ "$target" = "all" ] || [ -z "$target" ]; then
+            [ -f "$DISABLED_LOG" ] || { echo "Nothing recorded as disabled."; exit 0; }
+            while IFS= read -r p; do
+                [ -z "$p" ] && continue
+                pm enable "$p" >/dev/null 2>&1 || cmd package install-existing "$p" >/dev/null 2>&1
+                echo "restored: $p"
+            done < "$DISABLED_LOG"
+            : > "$DISABLED_LOG"
+        else
+            pm enable "$target" >/dev/null 2>&1 || cmd package install-existing "$target" >/dev/null 2>&1
+            sed -i "\|^$target$|d" "$DISABLED_LOG" 2>/dev/null
+            echo "restored: $target"
+        fi
+        ;;
+
+    sync)
+        # Make DEBLOAT_PACKAGES the source of truth: disable everything listed
+        # (guarded) and re-enable anything we previously disabled that is no
+        # longer listed. Used by the WebUI "Apply".
+        pkgs="$(read_conf_pkgs)"
+        for p in $pkgs; do
+            [ -z "$p" ] && continue
+            is_protected "$p" && continue
+            has_pkg "$p" || continue
+            if pm disable-user --user 0 "$p" >/dev/null 2>&1; then
+                grep -qx "$p" "$DISABLED_LOG" 2>/dev/null || echo "$p" >> "$DISABLED_LOG"
+            fi
+        done
+        if [ -f "$DISABLED_LOG" ]; then
+            tmp="$DISABLED_LOG.tmp"; : > "$tmp"
+            while IFS= read -r p; do
+                [ -z "$p" ] && continue
+                case " $pkgs " in
+                    *" $p "*) echo "$p" >> "$tmp" ;;
+                    *) pm enable "$p" >/dev/null 2>&1 || cmd package install-existing "$p" >/dev/null 2>&1 ;;
+                esac
+            done < "$DISABLED_LOG"
+            mv "$tmp" "$DISABLED_LOG"
+        fi
+        echo "sync complete"
+        ;;
+
+    web-list)
+        # JSON array of installed packages for the WebUI picker.
+        # Fields: n=name g=group p=protected d=currently-disabled s=selected(in conf)
+        disabled_set=" $(pm list packages -d 2>/dev/null | sed 's/^package://' | tr '\n' ' ') "
+        sel=" $(read_conf_pkgs | tr -s '[:space:]' ' ') "
+        printf '['
+        first=1
+        installed | sort | while IFS= read -r p; do
+            [ -z "$p" ] && continue
+            case "$p" in
+                com.motorola.*|com.dti.motorola|com.aura.oobe.motorola|android.autoinstalls.config.motorola.*) g=motorola ;;
+                com.google.*) g=google ;;
+                com.mediatek.*) g=mediatek ;;
+                com.king.*|com.tripledot.*|com.vitastudio.*|com.loomgames.*) g=game ;;
+                android|android.*|com.android.*) g=system ;;
+                *) g=other ;;
+            esac
+            is_protected "$p" && pr=1 || pr=0
+            case "$disabled_set" in *" $p "*) d=1 ;; *) d=0 ;; esac
+            case "$sel" in *" $p "*) s=1 ;; *) s=0 ;; esac
+            [ "$first" = 1 ] && first=0 || printf ','
+            printf '{"n":"%s","g":"%s","p":%s,"d":%s,"s":%s}' "$p" "$g" "$pr" "$d" "$s"
+        done
+        printf ']'
+        ;;
+
+    protected)
+        echo "Never-disabled (exact matches):"; echo "$PROTECTED" | tr ' ' '\n' | grep -v '^$' | sort
+        echo
+        echo "Also auto-skipped by name pattern: *ims* *telephony* *telecom*"
+        echo "  *emergency* *cellbroadcast* *carrier* *modem* *radio*"
+        echo "  com.mediatek.* *thermal* *sarcontrol* *launcher3*"
+        ;;
+
+    help|-h|--help|"")
+        sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *)
+        echo "Unknown command: $1"; echo "Try: riti-debloat help"; exit 1 ;;
+esac

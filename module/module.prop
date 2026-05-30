@@ -1,0 +1,7 @@
+id=riti_harden
+name=Riti Harden
+version=v0.5.0
+versionCode=7
+author=riti-harden
+description=Best-effort GrapheneOS-inspired hardening for rooted stock Android (built around Moto G56 5G, Android 15): USB-data lockdown while locked, AFU->BFU auto-reboot, safer lockscreen/USB defaults, and a curated, fully-reversible auto-debloat. Ships a polished WebUI (MMRL / WebUI X) with per-setting explanations, gated by a passphrase on every Apply. SELinux stays enforcing; verified-boot, encryption, telephony, emergency alerts, SystemUI, launcher and camera are preserved.
+updateJson=

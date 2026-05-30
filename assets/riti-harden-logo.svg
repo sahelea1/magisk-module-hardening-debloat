@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- riti-harden mark: monoline shield + R. Used as the WebUI watermark.
+     Replace this and the inline data: URL in module/webroot/index.html
+     when a final logo is available. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <linearGradient id="g" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#3cb083"/>
+      <stop offset="1" stop-color="#e6edf3"/>
+    </linearGradient>
+  </defs>
+  <path d="M100 14 L172 38 L172 96 C172 138 144 168 100 186 C56 168 28 138 28 96 L28 38 Z"
+        fill="none" stroke="url(#g)" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M76 60 L76 144 M76 60 L116 60 C132 60 140 70 140 84 C140 96 132 106 118 108 L142 144 M76 104 L120 104"
+        fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
